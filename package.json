@@ -1,0 +1,18 @@
+{
+  "name": "saas-enterprise-arsal1996",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Production-minded Enterprise SaaS Management Platform",
+  "workspaces": ["apps/api"],
+  "scripts": {
+    "dev:api": "npm --workspace @saas-platform/api run dev",
+    "build:api": "npm --workspace @saas-platform/api run build",
+    "start:api": "npm --workspace @saas-platform/api run start",
+    "db:generate": "npm --workspace @saas-platform/api run db:generate",
+    "db:migrate": "npm --workspace @saas-platform/api run db:migrate",
+    "db:deploy": "npm --workspace @saas-platform/api run db:deploy",
+    "db:seed": "npm --workspace @saas-platform/api run db:seed",
+    "test:api": "npm --workspace @saas-platform/api run test"
+  },
+  "engines": { "node": ">=20.0.0", "npm": ">=10.0.0" }
+}
