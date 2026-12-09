@@ -1,60 +1,17 @@
-# Enterprise SaaS Management Platform
+# Business modules
 
-A production-minded portfolio project for managing organizational SaaS applications, software vendors, subscriptions, licenses, members, permissions, and audit history.
+The API now provides organization-scoped CRUD under `/api/v1/organizations/:organizationId/` for `employees`, `vendors`, `applications`, `subscriptions`, and `licenses`, plus organization details/update/status. Lists return `{ data, pagination }`, item operations return `{ data }`, and deletes return `204`. Lists accept `page`, `pageSize` (maximum 100), `sortBy`, `sortOrder`, `search`, and supported filters such as `status` and application `category`.
 
-## Authentication and authorization foundation
+Every request requires a bearer access token and a verified organization scope. Organization Admins manage organization/employee/vendor records; Managers can manage SaaS applications, subscriptions, licenses, and assignments; members can read SaaS inventory. Employee creation attaches an already-registered active user account to the organization; it does not create passwords or send invitations. Employee deletion suspends only that organization membership. Application/vendor and subscription/application relationships are checked within the tenant. License assignments require an active tenant membership and available capacity; writes use a serializable PostgreSQL transaction.
 
-Authentication is implemented in the Express API under `/api/v1/auth`. Registration creates a new organization and its first Organization Admin atomically; public requests cannot self-assign Super Admin, Manager, or Employee roles. Login requires an organization ID when a user belongs to multiple active organizations.
+Representative routes:
 
-Access tokens are short-lived HS256 JWTs returned in the JSON response and should be held in application memory by browser clients, not local/session storage. Refresh tokens are opaque high-entropy values, persisted only as SHA-256 hashes, rotated on refresh, and revoked by family on logout, password change, account suspension, expiration, or detected reuse. The raw refresh token is delivered only in an HttpOnly, SameSite=Strict cookie scoped to `/api/v1/auth` (Secure in production). Use HTTPS in production.
+- `GET/PATCH/DELETE /api/v1/organizations/:organizationId`
+- `GET/POST /api/v1/organizations/:organizationId/vendors`, and `GET/PATCH/DELETE .../vendors/:id`
+- Same CRUD shape for `/applications`, `/subscriptions`, `/licenses`, and `/employees`
+- `POST /api/v1/organizations/:organizationId/licenses/:id/assignments` with `{ "membershipId": "..." }`
+- `DELETE /api/v1/organizations/:organizationId/licenses/:id/assignments/:assignmentId` releases an assignment
 
-Passwords use Argon2id. Password changes require the current password and invalidate refresh sessions. User status is ACTIVE or SUSPENDED. Membership roles are SUPER_ADMIN, ORGANIZATION_ADMIN, MANAGER, and EMPLOYEE. Super Admin is reserved for a trusted provisioning path and cannot be selected during open registration.
+Money is represented as integer minor units with an ISO 4217 currency code. License counts are derived from active assignments; assigned seats cannot exceed total seats. Database unique constraints prevent duplicate vendor/application names within an organization. All request bodies and list parameters are schema-validated and errors use centralized error responses.
 
-### Routes implemented
-
-- `POST /api/v1/auth/register` — create organization and initial admin; body: `organizationName`, `organizationSlug`, `displayName`, `email`, `password`.
-- `POST /api/v1/auth/login` — body: `email`, `password`, and optional `organizationId`.
-- `POST /api/v1/auth/refresh` — rotates the HttpOnly refresh cookie and returns a fresh access token.
-- `POST /api/v1/auth/logout` — revokes the refresh-token family and clears the cookie.
-- `GET /api/v1/auth/me` — authenticated user and active organization context.
-- `POST /api/v1/auth/password` — authenticated password change; body: `currentPassword`, `newPassword`.
-- `GET /api/v1/organizations/:organizationId` — member-scoped organization profile.
-- `GET /api/v1/organizations/:organizationId/members` — Organization Admin/Super Admin only.
-- `PATCH /api/v1/admin/organizations/:organizationId/members/:userId/status` — admin-only account status update, with tenant membership validation.
-
-Authentication middleware verifies JWT signature, issuer, audience, expiry, and role. Reusable role and organization-scope middleware guard protected routes; repositories additionally query resources using organization and member scope. Unauthorized tenant access returns 404 to avoid confirming another tenant's existence.
-
-## Install and configure
-
-Requirements: Node.js 20+, npm 10+, Docker Compose, PostgreSQL 16+, MongoDB 7+.
-
-```bash
-cp .env.example .env
-# Set JWT_ACCESS_SECRET to a generated random value of at least 32 characters.
-npm install
-docker compose up -d postgres mongo
-npm run db:generate
-npm run db:migrate -- --name auth_foundation
-npm run db:seed
-```
-
-Start the API:
-
-```bash
-npm run dev:api
-```
-
-Generate a secret with `openssl rand -base64 48`. Do not commit `.env`; configure unique secrets in deployment. Cookie-based refresh requests require the browser to send credentials (`credentials: 'include'`) and a trusted CORS origin. Access tokens should remain in memory and be sent using the `Authorization: Bearer <token>` header.
-
-## Verify
-
-```bash
-npm run build:api
-npm run test:api
-```
-
-Authorization tests exercise actual HTTP routes with signed access tokens and mocked tenant-scoped repositories. They demonstrate employee denial of the admin-only member endpoint and 404 for attempts to fetch a different organization. Token utility tests verify that raw refresh tokens differ from their stored hashes. Registration/login/rotation and DB constraints should additionally be exercised against PostgreSQL in CI using an isolated test database.
-
-## Existing backend foundation
-
-PostgreSQL is the relational source of truth via Prisma. MongoDB is configured for audit records. Express security middleware, request IDs, structured logging, validated environment configuration, versioned routes, health checks, and centralized errors are already established. No SaaS subscription/license business endpoints are included in this auth milestone.
+Apply schema updates locally with `npm run db:generate` followed by `npm run db:migrate -- --name business_modules`. Run `npm run build:api` and `npm run test:api` to verify.

@@ -8,39 +8,46 @@ datasource db {
 }
 
 model Organization {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String   @db.VarChar(120)
-  slug        String   @unique @db.VarChar(80)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id          String             @id @default(uuid()) @db.Uuid
+  name        String             @db.VarChar(120)
+  slug        String             @unique @db.VarChar(80)
+  status      OrganizationStatus @default(ACTIVE)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships Membership[]
+  vendors     Vendor[]
+  applications SaaSApplication[]
+  subscriptions Subscription[]
+  licenses    License[]
+  assignments LicenseAssignment[]
 
   @@map("organizations")
 }
 
 model User {
-  id           String       @id @default(uuid()) @db.Uuid
-  email        String       @unique @db.VarChar(320)
-  displayName  String       @map("display_name") @db.VarChar(160)
-  passwordHash String       @map("password_hash") @db.VarChar(255)
-  status       UserStatus   @default(ACTIVE)
-  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships  Membership[]
+  id            String         @id @default(uuid()) @db.Uuid
+  email         String         @unique @db.VarChar(320)
+  displayName   String         @map("display_name") @db.VarChar(160)
+  passwordHash  String         @map("password_hash") @db.VarChar(255)
+  status        UserStatus     @default(ACTIVE)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships   Membership[]
   refreshTokens RefreshToken[]
 
   @@map("users")
 }
 
 model Membership {
-  id             String         @id @default(uuid()) @db.Uuid
-  organizationId String         @map("organization_id") @db.Uuid
-  userId         String         @map("user_id") @db.Uuid
-  role           MembershipRole @default(EMPLOYEE)
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           MembershipRole   @default(EMPLOYEE)
   status         MembershipStatus @default(ACTIVE)
-  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments    LicenseAssignment[]
 
   @@unique([organizationId, userId])
   @@index([userId, status])
@@ -63,23 +70,103 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
-enum UserStatus {
-  ACTIVE
-  SUSPENDED
-  @@map("user_status")
+model Vendor {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(160)
+  website        String?  @db.VarChar(500)
+  contactName    String?  @map("contact_name") @db.VarChar(160)
+  contactEmail   String?  @map("contact_email") @db.VarChar(320)
+  contactPhone   String?  @map("contact_phone") @db.VarChar(40)
+  notes          String?  @db.VarChar(2000)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applications   SaaSApplication[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, name])
+  @@map("vendors")
 }
 
-enum MembershipStatus {
-  ACTIVE
-  INVITED
-  SUSPENDED
-  @@map("membership_status")
+model SaaSApplication {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  vendorId       String?           @map("vendor_id") @db.Uuid
+  name           String            @db.VarChar(160)
+  category       String            @db.VarChar(80)
+  description    String?           @db.VarChar(2000)
+  website        String?           @db.VarChar(500)
+  status         ApplicationStatus @default(ACTIVE)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vendor         Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  subscriptions  Subscription[]
+  licenses       License[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, status, category])
+  @@map("saas_applications")
 }
 
-enum MembershipRole {
-  SUPER_ADMIN
-  ORGANIZATION_ADMIN
-  MANAGER
-  EMPLOYEE
-  @@map("membership_role")
+model Subscription {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  applicationId  String             @map("application_id") @db.Uuid
+  planName       String             @map("plan_name") @db.VarChar(120)
+  billingCycle   BillingCycle       @map("billing_cycle")
+  costMinor      Int                @map("cost_minor")
+  currency       String             @db.Char(3)
+  startDate      DateTime           @map("start_date") @db.Date
+  renewalDate    DateTime?          @map("renewal_date") @db.Date
+  status         SubscriptionStatus @default(ACTIVE)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application    SaaSApplication    @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status, renewalDate])
+  @@map("subscriptions")
 }
+
+model License {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  applicationId  String   @map("application_id") @db.Uuid
+  name           String   @db.VarChar(160)
+  totalSeats     Int      @map("total_seats")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application    SaaSApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  assignments    LicenseAssignment[]
+
+  @@unique([organizationId, applicationId, name])
+  @@index([organizationId, applicationId])
+  @@map("licenses")
+}
+
+model LicenseAssignment {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  licenseId      String   @map("license_id") @db.Uuid
+  membershipId   String   @map("membership_id") @db.Uuid
+  assignedAt     DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  releasedAt     DateTime? @map("released_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  license        License @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  membership     Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([licenseId, membershipId, releasedAt])
+  @@index([organizationId, licenseId, releasedAt])
+  @@map("license_assignments")
+}
+
+enum UserStatus { ACTIVE SUSPENDED @@map("user_status") }
+enum MembershipStatus { ACTIVE INVITED SUSPENDED @@map("membership_status") }
+enum MembershipRole { SUPER_ADMIN ORGANIZATION_ADMIN MANAGER EMPLOYEE @@map("membership_role") }
+enum OrganizationStatus { ACTIVE SUSPENDED @@map("organization_status") }
+enum ApplicationStatus { ACTIVE INACTIVE RETIRED @@map("application_status") }
+enum BillingCycle { MONTHLY QUARTERLY ANNUAL CUSTOM @@map("billing_cycle") }
+enum SubscriptionStatus { ACTIVE EXPIRED CANCELLED @@map("subscription_status") }
