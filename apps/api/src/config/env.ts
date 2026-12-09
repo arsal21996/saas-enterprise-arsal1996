@@ -9,6 +9,10 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   MONGODB_URI: z.string().min(1),
   MONGODB_DATABASE: z.string().min(1),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  COOKIE_DOMAIN: z.string().optional(),
   SEED_ORGANIZATION_NAME: z.string().min(1).default('Development Organization'),
   SEED_ORGANIZATION_SLUG: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).default('development'),
 });
