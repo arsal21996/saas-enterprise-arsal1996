@@ -1,13 +1,54 @@
-# Audit logging
+# Enterprise SaaS Management Platform
 
-Important auth and business actions are recorded as append-only audit events. The consistent event document contains `eventId`, `organizationId`, `actorUserId`, `action`, `resourceType`, `resourceId`, `occurredAt`, `requestId`, and sanitized `metadata`. Metadata is an allowlisted summary (for business updates, changed field names rather than request-body values); a recursive sanitizer also drops keys matching password, token, secret, authorization, cookie, credential, or private-key patterns.
+A production-minded portfolio project for managing organizational SaaS applications, software vendors, subscriptions, licenses, access, and audit history.
 
-The API exposes read-only history at `GET /api/v1/audit/organizations/:organizationId/audit-events`. Only Super Admins and Organization Admins can read it; the requester must also be authorized for that organization. Filters: `from`, `to`, `actorUserId`, `action`, `resourceType`, `resourceId`, `page`, and `pageSize` (maximum 100). There are deliberately no API methods for updating or deleting audit events.
+## Run frontend and backend together
 
-Login, logout, registration, password change, employee create/update/deactivation, membership role changes, application, subscription, and license CRUD/assignment actions enqueue audit records. Authentication tokens, passwords, cookies, and authorization headers are never included in event metadata. MongoDB indexes support tenant/time, actor/time, action/time, and resource/time queries.
+Requirements: Node.js 20+, npm 10+, Docker Compose.
 
-### MongoDB outage behavior
+1. Configure the API environment and dependencies:
 
-Audit events are first persisted to the PostgreSQL `audit_outbox`, then delivered asynchronously to MongoDB with an idempotent upsert keyed by `eventId`. When MongoDB is temporarily unavailable, audited API requests can still complete once the outbox insert succeeds; events remain queued, their attempt count/error summary is updated, and the worker retries on its five-second poll (Mongo driver's retry behavior also applies). Once Mongo returns, pending events are delivered without duplicates. Audit retrieval is Mongo-backed, so events still pending in the outbox may not appear in history until delivery catches up. If PostgreSQL is unavailable, the outbox cannot guarantee recording and the audited operation fails rather than silently pretending the audit was recorded. Monitor outbox backlog/oldest event and failed attempts in operations; configure retention and alerting before production.
+```bash
+cp .env.example .env
+cp apps/web/.env.example apps/web/.env.local
+# Set JWT_ACCESS_SECRET in .env to a unique random value: openssl rand -base64 48
+npm install
+docker compose up -d postgres mongo
+npm run db:generate
+npm run db:migrate -- --name application_schema
+npm run db:seed
+```
 
-Apply the outbox migration with `npm run db:generate` and `npm run db:migrate -- --name audit_outbox` (or `npm run db:deploy` in deployment). Run `npm run build:api` and `npm run test:api` to verify.
+2. Start the API in one terminal:
+
+```bash
+npm run dev:api
+```
+
+3. Start Next.js in another terminal:
+
+```bash
+npm run dev:web
+```
+
+Open <http://localhost:3000>. The web app uses `NEXT_PUBLIC_API_URL` (default set in `apps/web/.env.example`) to reach the Express API at port 4000. For cookie-based refresh, keep the frontend origin in the API's `CORS_ORIGINS` allowlist. Use HTTPS and secure production secrets when deployed.
+
+## Frontend implementation
+
+The frontend is a separate Next.js App Router application in `apps/web`, using React and TypeScript. API calls are centralized in `src/lib/api.ts`; bearer access tokens are kept in memory only, while refresh tokens remain in the API's HttpOnly cookie. A 401 triggers one refresh attempt and retries the request; failed refresh redirects the user to login. No access or refresh token is written to browser local/session storage.
+
+Implemented pages include login, organization registration, live dashboard, organization settings, employees, role/permission policy reference, applications, vendors, subscriptions, licenses, audit history, and user profile/password change. SaaS management pages call the backend endpoints and display API-backed loading, empty, and error states. The roles page documents the current API-enforced role policy because custom role CRUD is not an implemented backend endpoint. Dashboard metrics are derived from live organization-scoped API responses; no sample metrics are substituted. The subscription cost tile shows the raw sum of stored active contract amounts and labels it accordingly instead of annualizing different billing cycles.
+
+## Backend endpoints and permissions
+
+Authentication: `/api/v1/auth/{login,register,refresh,logout,me,password}`. Organization-scoped resources are under `/api/v1/organizations/:organizationId/`. Audit history is `/api/v1/audit/organizations/:organizationId/audit-events`. Authorization is always checked by the API; frontend role-aware navigation is only a usability aid.
+
+## Build and verification
+
+```bash
+npm run build:api
+npm run build:web
+npm run test:api
+```
+
+Start PostgreSQL and MongoDB before launching the backend. The dashboard loads its counts and recent activity from the real API and can show a service error if the database-backed endpoints are unavailable.
