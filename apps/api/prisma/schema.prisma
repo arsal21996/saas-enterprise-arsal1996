@@ -15,11 +15,12 @@ model Organization {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships Membership[]
-  vendors     Vendor[]
+  vendors Vendor[]
   applications SaaSApplication[]
   subscriptions Subscription[]
-  licenses    License[]
+  licenses License[]
   assignments LicenseAssignment[]
+  auditOutbox AuditOutbox[]
 
   @@map("organizations")
 }
@@ -71,96 +72,105 @@ model RefreshToken {
 }
 
 model Vendor {
-  id             String   @id @default(uuid()) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  name           String   @db.VarChar(160)
-  website        String?  @db.VarChar(500)
-  contactName    String?  @map("contact_name") @db.VarChar(160)
-  contactEmail   String?  @map("contact_email") @db.VarChar(320)
-  contactPhone   String?  @map("contact_phone") @db.VarChar(40)
-  notes          String?  @db.VarChar(2000)
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  applications   SaaSApplication[]
-
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  name String @db.VarChar(160)
+  website String? @db.VarChar(500)
+  contactName String? @map("contact_name") @db.VarChar(160)
+  contactEmail String? @map("contact_email") @db.VarChar(320)
+  contactPhone String? @map("contact_phone") @db.VarChar(40)
+  notes String? @db.VarChar(2000)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applications SaaSApplication[]
   @@unique([organizationId, name])
   @@index([organizationId, name])
   @@map("vendors")
 }
 
 model SaaSApplication {
-  id             String            @id @default(uuid()) @db.Uuid
-  organizationId String            @map("organization_id") @db.Uuid
-  vendorId       String?           @map("vendor_id") @db.Uuid
-  name           String            @db.VarChar(160)
-  category       String            @db.VarChar(80)
-  description    String?           @db.VarChar(2000)
-  website        String?           @db.VarChar(500)
-  status         ApplicationStatus @default(ACTIVE)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  vendor         Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  subscriptions  Subscription[]
-  licenses       License[]
-
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  vendorId String? @map("vendor_id") @db.Uuid
+  name String @db.VarChar(160)
+  category String @db.VarChar(80)
+  description String? @db.VarChar(2000)
+  website String? @db.VarChar(500)
+  status ApplicationStatus @default(ACTIVE)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  subscriptions Subscription[]
+  licenses License[]
   @@unique([organizationId, name])
   @@index([organizationId, status, category])
   @@map("saas_applications")
 }
 
 model Subscription {
-  id             String             @id @default(uuid()) @db.Uuid
-  organizationId String             @map("organization_id") @db.Uuid
-  applicationId  String             @map("application_id") @db.Uuid
-  planName       String             @map("plan_name") @db.VarChar(120)
-  billingCycle   BillingCycle       @map("billing_cycle")
-  costMinor      Int                @map("cost_minor")
-  currency       String             @db.Char(3)
-  startDate      DateTime           @map("start_date") @db.Date
-  renewalDate    DateTime?          @map("renewal_date") @db.Date
-  status         SubscriptionStatus @default(ACTIVE)
-  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  application    SaaSApplication    @relation(fields: [applicationId], references: [id], onDelete: Restrict)
-
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  applicationId String @map("application_id") @db.Uuid
+  planName String @map("plan_name") @db.VarChar(120)
+  billingCycle BillingCycle @map("billing_cycle")
+  costMinor Int @map("cost_minor")
+  currency String @db.Char(3)
+  startDate DateTime @map("start_date") @db.Date
+  renewalDate DateTime? @map("renewal_date") @db.Date
+  status SubscriptionStatus @default(ACTIVE)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application SaaSApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
   @@index([organizationId, status, renewalDate])
   @@map("subscriptions")
 }
 
 model License {
-  id             String   @id @default(uuid()) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  applicationId  String   @map("application_id") @db.Uuid
-  name           String   @db.VarChar(160)
-  totalSeats     Int      @map("total_seats")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  application    SaaSApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
-  assignments    LicenseAssignment[]
-
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  applicationId String @map("application_id") @db.Uuid
+  name String @db.VarChar(160)
+  totalSeats Int @map("total_seats")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application SaaSApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  assignments LicenseAssignment[]
   @@unique([organizationId, applicationId, name])
   @@index([organizationId, applicationId])
   @@map("licenses")
 }
 
 model LicenseAssignment {
-  id             String   @id @default(uuid()) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  licenseId      String   @map("license_id") @db.Uuid
-  membershipId   String   @map("membership_id") @db.Uuid
-  assignedAt     DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
-  releasedAt     DateTime? @map("released_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  license        License @relation(fields: [licenseId], references: [id], onDelete: Cascade)
-  membership     Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-
-  @@unique([licenseId, membershipId, releasedAt])
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  licenseId String @map("license_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  releasedAt DateTime? @map("released_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  license License @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
   @@index([organizationId, licenseId, releasedAt])
   @@map("license_assignments")
+}
+
+model AuditOutbox {
+  id             String       @id @default(uuid()) @db.Uuid
+  eventId        String       @unique @map("event_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  payload        Json
+  attempts       Int          @default(0)
+  lastError      String?      @map("last_error") @db.VarChar(500)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  deliveredAt    DateTime?    @map("delivered_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([deliveredAt, createdAt])
+  @@map("audit_outbox")
 }
 
 enum UserStatus { ACTIVE SUSPENDED @@map("user_status") }

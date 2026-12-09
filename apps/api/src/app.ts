@@ -12,6 +12,7 @@ import { healthRouter } from './modules/health/routes/health.routes.js';
 import { authRouter } from './modules/auth/routes/auth.routes.js';
 import { organizationRouter } from './modules/organizations/routes/organization.routes.js';
 import { adminRouter } from './modules/admin/routes/admin.routes.js';
+import { auditRouter } from './modules/audit/routes/audit.routes.js';
 
 export function createApp(): express.Express {
   const app = express();
@@ -30,6 +31,7 @@ export function createApp(): express.Express {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/organizations', organizationRouter);
   app.use('/api/v1/admin', adminRouter);
+  app.use('/api/v1/audit', auditRouter);
   app.use((_request, response) => response.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }));
   app.use(errorHandler);
   return app;

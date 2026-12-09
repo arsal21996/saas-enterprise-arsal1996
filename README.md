@@ -1,17 +1,13 @@
-# Business modules
+# Audit logging
 
-The API now provides organization-scoped CRUD under `/api/v1/organizations/:organizationId/` for `employees`, `vendors`, `applications`, `subscriptions`, and `licenses`, plus organization details/update/status. Lists return `{ data, pagination }`, item operations return `{ data }`, and deletes return `204`. Lists accept `page`, `pageSize` (maximum 100), `sortBy`, `sortOrder`, `search`, and supported filters such as `status` and application `category`.
+Important auth and business actions are recorded as append-only audit events. The consistent event document contains `eventId`, `organizationId`, `actorUserId`, `action`, `resourceType`, `resourceId`, `occurredAt`, `requestId`, and sanitized `metadata`. Metadata is an allowlisted summary (for business updates, changed field names rather than request-body values); a recursive sanitizer also drops keys matching password, token, secret, authorization, cookie, credential, or private-key patterns.
 
-Every request requires a bearer access token and a verified organization scope. Organization Admins manage organization/employee/vendor records; Managers can manage SaaS applications, subscriptions, licenses, and assignments; members can read SaaS inventory. Employee creation attaches an already-registered active user account to the organization; it does not create passwords or send invitations. Employee deletion suspends only that organization membership. Application/vendor and subscription/application relationships are checked within the tenant. License assignments require an active tenant membership and available capacity; writes use a serializable PostgreSQL transaction.
+The API exposes read-only history at `GET /api/v1/audit/organizations/:organizationId/audit-events`. Only Super Admins and Organization Admins can read it; the requester must also be authorized for that organization. Filters: `from`, `to`, `actorUserId`, `action`, `resourceType`, `resourceId`, `page`, and `pageSize` (maximum 100). There are deliberately no API methods for updating or deleting audit events.
 
-Representative routes:
+Login, logout, registration, password change, employee create/update/deactivation, membership role changes, application, subscription, and license CRUD/assignment actions enqueue audit records. Authentication tokens, passwords, cookies, and authorization headers are never included in event metadata. MongoDB indexes support tenant/time, actor/time, action/time, and resource/time queries.
 
-- `GET/PATCH/DELETE /api/v1/organizations/:organizationId`
-- `GET/POST /api/v1/organizations/:organizationId/vendors`, and `GET/PATCH/DELETE .../vendors/:id`
-- Same CRUD shape for `/applications`, `/subscriptions`, `/licenses`, and `/employees`
-- `POST /api/v1/organizations/:organizationId/licenses/:id/assignments` with `{ "membershipId": "..." }`
-- `DELETE /api/v1/organizations/:organizationId/licenses/:id/assignments/:assignmentId` releases an assignment
+### MongoDB outage behavior
 
-Money is represented as integer minor units with an ISO 4217 currency code. License counts are derived from active assignments; assigned seats cannot exceed total seats. Database unique constraints prevent duplicate vendor/application names within an organization. All request bodies and list parameters are schema-validated and errors use centralized error responses.
+Audit events are first persisted to the PostgreSQL `audit_outbox`, then delivered asynchronously to MongoDB with an idempotent upsert keyed by `eventId`. When MongoDB is temporarily unavailable, audited API requests can still complete once the outbox insert succeeds; events remain queued, their attempt count/error summary is updated, and the worker retries on its five-second poll (Mongo driver's retry behavior also applies). Once Mongo returns, pending events are delivered without duplicates. Audit retrieval is Mongo-backed, so events still pending in the outbox may not appear in history until delivery catches up. If PostgreSQL is unavailable, the outbox cannot guarantee recording and the audited operation fails rather than silently pretending the audit was recorded. Monitor outbox backlog/oldest event and failed attempts in operations; configure retention and alerting before production.
 
-Apply schema updates locally with `npm run db:generate` followed by `npm run db:migrate -- --name business_modules`. Run `npm run build:api` and `npm run test:api` to verify.
+Apply the outbox migration with `npm run db:generate` and `npm run db:migrate -- --name audit_outbox` (or `npm run db:deploy` in deployment). Run `npm run build:api` and `npm run test:api` to verify.
